@@ -1,0 +1,5 @@
+name: amt
+description: Alfreds Migration Tool — Assessment & Plan
+sourceType: kustomize
+path: deploy/openshift
+defaultRef: main
