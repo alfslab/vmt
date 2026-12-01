@@ -58,8 +58,10 @@ contains the complete pinned dependency set used by CI and container builds.
 ## Build and run as a container image
 
 The same Dockerfile works with Docker and Podman. The resulting image is
-compatible with OpenShift's restricted security context and runs as a
-non-root user.
+built on Red Hat UBI 9 Python 3.12 Minimal, is compatible with OpenShift's
+restricted security context, and runs as a non-root user. Graphviz is installed
+from signed UBI RPMs in a build stage so the runtime keeps accurate package
+metadata for Quay/Clair vulnerability matching.
 
 ### Build with Podman
 

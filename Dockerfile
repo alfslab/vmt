@@ -3,7 +3,29 @@
 # Run:     podman run --rm -p 8501:8501 alfs-migration-toolkit:latest
 # OpenShift: siehe docs/OPENSHIFT-DEPLOY.md (Projekt vma)
 
-FROM python:3.12-slim-bookworm
+FROM registry.access.redhat.com/ubi9/python-312-minimal:latest AS ubi-python-runtime
+
+USER 0
+
+# Resolve Graphviz with full DNF in a build-only image. The final image uses
+# Red Hat's minimal Python runtime and receives only the signed RPM closure.
+RUN rpm -qa --qf '%{NAME}\n' | sort -u > /tmp/runtime-packages.txt
+
+FROM registry.access.redhat.com/ubi9/python-312:latest AS graphviz-rpm-builder
+
+USER 0
+
+COPY --from=ubi-python-runtime /tmp/runtime-packages.txt /tmp/runtime-packages.txt
+
+RUN mkdir -p /tmp/graphviz-rpms \
+    && { printf 'graphviz\n'; dnf -q repoquery --requires --resolve --recursive --qf '%{name}' graphviz; } \
+        | sort -u \
+        | grep -Ev '^(coreutils|coreutils-common|fips-provider-next)$' \
+        > /tmp/graphviz-closure.txt \
+    && comm -23 /tmp/graphviz-closure.txt /tmp/runtime-packages.txt > /tmp/graphviz-missing.txt \
+    && xargs dnf -q download --destdir=/tmp/graphviz-rpms < /tmp/graphviz-missing.txt
+
+FROM ubi-python-runtime
 
 WORKDIR /app
 
@@ -22,13 +44,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_SERVER_MAX_UPLOAD_SIZE=100 \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
 
-# graphviz: Python-Paket + dot-Binary für HA-Topologie-Diagramme
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends graphviz \
-    && rm -rf /var/lib/apt/lists/*
+# Install only the Graphviz runtime closure while preserving RPM metadata for
+# accurate Red Hat Quay/Clair vulnerability matching.
+COPY --from=graphviz-rpm-builder /tmp/graphviz-rpms /tmp/graphviz-rpms
+RUN rpm --checksig /tmp/graphviz-rpms/*.rpm \
+    && rpm -Uvh --replacepkgs /tmp/graphviz-rpms/*.rpm \
+    && rm -rf /tmp/graphviz-rpms
 
 COPY requirements.txt requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
+RUN python -m pip install --no-cache-dir -r requirements.lock
 
 COPY . .
 
