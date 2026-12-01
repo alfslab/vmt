@@ -3,7 +3,7 @@
 # Run:     podman run --rm -p 8501:8501 alfs-migration-toolkit:latest
 # OpenShift: siehe docs/OPENSHIFT-DEPLOY.md (Projekt vma)
 
-FROM registry.access.redhat.com/ubi9/python-312-minimal:latest AS ubi-python-runtime
+FROM registry.access.redhat.com/ubi10/python-312-minimal:latest AS ubi-python-runtime
 
 USER 0
 
@@ -11,7 +11,7 @@ USER 0
 # Red Hat's minimal Python runtime and receives only the signed RPM closure.
 RUN rpm -qa --qf '%{NAME}\n' | sort -u > /tmp/runtime-packages.txt
 
-FROM registry.access.redhat.com/ubi9/python-312:latest AS graphviz-rpm-builder
+FROM registry.access.redhat.com/ubi10/ubi:latest AS graphviz-rpm-builder
 
 USER 0
 
@@ -20,7 +20,7 @@ COPY --from=ubi-python-runtime /tmp/runtime-packages.txt /tmp/runtime-packages.t
 RUN mkdir -p /tmp/graphviz-rpms \
     && { printf 'graphviz\n'; dnf -q repoquery --requires --resolve --recursive --qf '%{name}' graphviz; } \
         | sort -u \
-        | grep -Ev '^(coreutils|coreutils-common|fips-provider-next)$' \
+        | grep -Ev '^(coreutils|coreutils-common|fips-provider-next|libcurl)$' \
         > /tmp/graphviz-closure.txt \
     && comm -23 /tmp/graphviz-closure.txt /tmp/runtime-packages.txt > /tmp/graphviz-missing.txt \
     && xargs dnf -q download --destdir=/tmp/graphviz-rpms < /tmp/graphviz-missing.txt
