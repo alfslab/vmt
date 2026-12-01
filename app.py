@@ -1223,7 +1223,7 @@ else:
         st.error(t.get("vcenter_error", "Unable to import data from vCenter."))
         st.stop()
 
-progress_bar.progress(0.85, text=t["import_step_analyze"])
+progress_bar.progress(0.85, text=t["import_step_prepare"])
 
 if not sheets:
     progress_bar.empty()
@@ -1238,8 +1238,13 @@ if vm_df.empty:
     st.warning(t["no_vm_data"])
     st.stop()
 
-# Cluster selection: build table with checkboxes
+progress_bar.progress(1.0, text=t["import_step_done"])
+progress_bar.empty()
+
+# Cluster selection: all clusters are included by default. The form keeps
+# checkbox edits local until the user explicitly starts the analysis.
 cluster_col = "cluster" if "cluster" in vm_df.columns else None
+analyze_requested = False
 if cluster_col:
     vm_df["_cluster_norm"] = vm_df[cluster_col].fillna("").astype(str).str.strip()
     vm_df["_cluster_norm"] = vm_df["_cluster_norm"].replace("", "(unassigned)")
@@ -1248,7 +1253,7 @@ if cluster_col:
         vcpus=("cpus", "sum") if "cpus" in vm_df.columns else ("vm", "count"),
     ).reset_index()
     cluster_counts = cluster_counts.rename(columns={"_cluster_norm": "cluster"})
-    cluster_counts["include"] = False
+    cluster_counts["include"] = True
     cluster_df = cluster_counts[["cluster", "vms", "vcpus", "include"]].copy()
     cluster_df = cluster_df.rename(columns={
         "cluster": t["clusters_table_name"],
@@ -1259,41 +1264,59 @@ if cluster_col:
 
     st.subheader(t["clusters_table_title"])
     st.caption(t["clusters_table_caption"])
-    edited_clusters = st.data_editor(
-        cluster_df,
-        column_config={
-            t["clusters_table_include"]: st.column_config.CheckboxColumn(
-                t["clusters_table_include"],
-                help=t["clusters_table_include_help"],
-                default=False,
-            ),
-            t["clusters_table_name"]: st.column_config.TextColumn(t["clusters_table_name"], disabled=True),
-            t["clusters_table_vms"]: st.column_config.NumberColumn(t["clusters_table_vms"], disabled=True),
-            t["clusters_table_vcpus"]: st.column_config.NumberColumn(t["clusters_table_vcpus"], disabled=True),
-        },
-        hide_index=True,
-        key="cluster_selector_editor",
-    )
+    with st.form("cluster_analysis_form"):
+        edited_clusters = st.data_editor(
+            cluster_df,
+            column_config={
+                t["clusters_table_include"]: st.column_config.CheckboxColumn(
+                    t["clusters_table_include"],
+                    help=t["clusters_table_include_help"],
+                    default=True,
+                ),
+                t["clusters_table_name"]: st.column_config.TextColumn(t["clusters_table_name"], disabled=True),
+                t["clusters_table_vms"]: st.column_config.NumberColumn(t["clusters_table_vms"], disabled=True),
+                t["clusters_table_vcpus"]: st.column_config.NumberColumn(t["clusters_table_vcpus"], disabled=True),
+            },
+            hide_index=True,
+            key="cluster_selector_editor_v2",
+        )
+        analyze_requested = st.form_submit_button(
+            "🔍 " + t["analysis_start_button"],
+            type="primary",
+            width="stretch",
+        )
     selected_clusters = set(
         edited_clusters[edited_clusters[t["clusters_table_include"]]][t["clusters_table_name"]].tolist()
     )
-    st.session_state.selected_clusters = selected_clusters
     vm_df = vm_df[vm_df["_cluster_norm"].isin(selected_clusters)].drop(columns=["_cluster_norm"], errors="ignore")
 else:
-    st.session_state.selected_clusters = None
+    analyze_requested = st.button(
+        "🔍 " + t["analysis_start_button"],
+        type="primary",
+        width="stretch",
+    )
+    selected_clusters = None
+
+if not analyze_requested:
+    st.info(t["analysis_start_prompt"])
+    st.stop()
 
 if vm_df.empty:
     st.warning(t["clusters_none_selected"])
     st.stop()
 
-progress_bar.progress(0.9, text=t["import_step_analyze"])
+st.session_state.selected_clusters = selected_clusters
+analysis_progress = st.progress(0, text=t["analysis_progress_start"])
+analysis_progress.progress(0.2, text=t["analysis_progress_filter"])
+analysis_progress.progress(0.45, text=t["import_step_analyze"])
 recommendations = analyze_all_vms(vm_df)
-progress_bar.progress(1.0, text=t["import_step_done"])
-progress_bar.empty()
+analysis_progress.progress(0.7, text=t["analysis_progress_summary"])
 stats = summary_stats(vm_df, recommendations)
 stats["host_count"] = get_host_count(sheets) or get_host_count_from_vm_data(vm_df)
+analysis_progress.progress(0.85, text=t["analysis_progress_plan"])
 phases = build_migration_phases(recommendations, t)
 plan_md = generate_plan_markdown(sheets, recommendations, stats, t)
+analysis_progress.progress(1.0, text=t["analysis_progress_done"])
 
 # Persist for Cluster Design page
 st.session_state.rvtools_stats = stats
