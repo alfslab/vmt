@@ -1,6 +1,6 @@
-# OpenShift-Deployment — AlfsMigrationToolkit (Projekt `vma`)
+# OpenShift-Deployment — VirtualMigrationToolkit (Projekt `vma`)
 
-Anleitung zum Bauen des Container-Images mit **Podman** und zum Deployen in das OpenShift-Projekt **`vma`**. Die App läuft als Streamlit-Service; RVTools-Uploads (XLSX/CSV, bis 200 MB) sind dafür ausgelegt.
+Anleitung zum Bauen des Container-Images mit **Podman** und zum Deployen in das OpenShift-Projekt **`vma`**. Die App läuft als Streamlit-Service; RVTools-Uploads (XLSX/CSV, bis 100 MB) sind dafür ausgelegt.
 
 ## Voraussetzungen
 
@@ -16,10 +16,13 @@ Im Repository-Root:
 podman build --format docker -t alfs-migration-toolkit:latest .
 ```
 
-Lokal testen (Port 8501):
+Lokal testen (Port 8501, mit demselben Zugriffsschutz wie im Cluster):
 
 ```bash
-podman run --rm -p 8501:8501 alfs-migration-toolkit:latest
+podman run --rm -p 8501:8501 \
+  -e AMT_REQUIRE_AUTH=true \
+  -e AMT_ACCESS_TOKEN='ein-langes-zufälliges-token' \
+  alfs-migration-toolkit:latest
 ```
 
 Im Browser: `http://localhost:8501` → RVTools-Datei hochladen (z. B. `sample_rvtools.csv`).
@@ -83,8 +86,15 @@ Die Manifeste liegen unter `openshift/` (Namespace `vma`):
 | `service.yaml` | ClusterIP Service (Port 8080 → 8501) |
 | `route.yaml` | Edge-TLS-Route, Timeout 3600s, Session-Affinity |
 
+Vor dem Deployment muss das Zugriffstoken als Secret angelegt werden. Das Token
+wird nicht in Git gespeichert:
+
 ```bash
 oc project vma
+
+oc create secret generic amt-access \
+  --from-literal=access-token="$(openssl rand -base64 32)" \
+  --dry-run=client -o yaml | oc apply -f -
 
 # ImageStream + Deployment + Service + Route
 oc apply -k openshift/
@@ -116,8 +126,11 @@ oc get route alfs-migration-toolkit -n vma -o jsonpath='https://{.spec.host}{"\n
 
 Hinweise:
 
-- Max. Upload-Größe: **200 MB** (`STREAMLIT_SERVER_MAX_UPLOAD_SIZE` / Streamlit-Config).
-- Im Container sind `enableXsrfProtection=false` und `enableCORS=false` gesetzt — sonst schlägt `st.file_uploader` mit 403/400 fehl (bekanntes Streamlit-Verhalten hinter Proxy/Docker).
+- Max. Upload-Größe: **100 MB** (`STREAMLIT_SERVER_MAX_UPLOAD_SIZE` / Streamlit-Config).
+- CORS- und XSRF-Schutz bleiben aktiviert. Der OpenShift Router muss die üblichen
+  `Host`/`X-Forwarded-*`-Header unverändert weiterreichen.
+- Die App verlangt das Zugriffstoken aus dem Secret `amt-access`. Für größere
+  Installationen wird zusätzlich ein OpenShift OAuth/OIDC-Proxy vor der Route empfohlen.
 - Die Route hat `haproxy.router.openshift.io/timeout: 3600s` für große Dateien und lange Sessions.
 - Sticky Sessions (`balance: source`) halten Streamlit-WebSockets stabil.
 - Der Parser liest Uploads aus dem Speicher (kein Tempfile nötig); `/tmp` ist trotzdem als emptyDir gemountet.
@@ -152,7 +165,8 @@ oc delete bc/alfs-migration-toolkit -n vma --ignore-not-found
 | Symptom | Maßnahme |
 |---------|----------|
 | Pod `CrashLoopBackOff` / Permission denied | Image mit group-writable `/app` und `/tmp` bauen (Dockerfile); SCC `restricted-v2` belassen |
-| Upload schlägt fehl / Timeout | Route-Annotation Timeout prüfen; Datei &lt; 200 MB; `oc logs` auf Parser-Fehler prüfen |
+| Upload schlägt fehl / Timeout | Route-Annotation Timeout prüfen; Datei &lt; 100 MB; `oc logs` auf Parser-Fehler prüfen |
+| Pod startet wegen fehlendem Secret nicht | `amt-access` wie in Abschnitt 4 anlegen und Rollout neu starten |
 | Leere Seite / WebSocket-Fehler | Route TLS edge + sticky `source`; Browser-Hard-Reload |
 | ImagePullBackOff | ImageStream-Tag und `image:` im Deployment prüfen; `oc describe pod …` |
 | Health-Probe fail | App braucht ~10–30 s Start; Probes in `deployment.yaml` bereits angepasst |

@@ -37,9 +37,16 @@ spec:
             - name: TMPDIR
               value: /tmp
             - name: STREAMLIT_SERVER_MAX_UPLOAD_SIZE
-              value: "200"
+              value: "100"
             - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
               value: "false"
+            - name: AMT_REQUIRE_AUTH
+              value: "true"
+            - name: AMT_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: amt-access
+                  key: access-token
           resources:
             requests:
               memory: "512Mi"

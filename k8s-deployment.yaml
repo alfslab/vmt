@@ -14,12 +14,26 @@ spec:
       labels:
         app: alfs-migration-toolkit
     spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: app
           image: alfs-migration-toolkit:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8501
+          env:
+            - name: STREAMLIT_SERVER_MAX_UPLOAD_SIZE
+              value: "100"
+            - name: AMT_REQUIRE_AUTH
+              value: "true"
+            - name: AMT_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: amt-access
+                  key: access-token
           resources:
             requests:
               memory: "512Mi"
@@ -39,6 +53,10 @@ spec:
               port: 8501
             initialDelaySeconds: 5
             periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: v1
 kind: Service

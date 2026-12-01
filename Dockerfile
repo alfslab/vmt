@@ -1,4 +1,4 @@
-# AlfsMigrationToolkit — Streamlit (VMware → OpenShift Virtualization)
+# VirtualMigrationToolkit — Streamlit (VMware → OpenShift Virtualization)
 # Podman:  podman build --format docker -t alfs-migration-toolkit:latest .
 # Run:     podman run --rm -p 8501:8501 alfs-migration-toolkit:latest
 # OpenShift: siehe docs/OPENSHIFT-DEPLOY.md (Projekt vma)
@@ -17,9 +17,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_SERVER_PORT=8501 \
     STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
     STREAMLIT_SERVER_HEADLESS=true \
-    STREAMLIT_SERVER_ENABLE_CORS=false \
-    STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION=false \
-    STREAMLIT_SERVER_MAX_UPLOAD_SIZE=200 \
+    STREAMLIT_SERVER_ENABLE_CORS=true \
+    STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION=true \
+    STREAMLIT_SERVER_MAX_UPLOAD_SIZE=100 \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
 
 # graphviz: Python-Paket + dot-Binary für HA-Topologie-Diagramme
@@ -27,8 +27,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends graphviz \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
 
 COPY . .
 
@@ -49,7 +49,7 @@ CMD ["streamlit", "run", "app.py", \
      "--server.port=8501", \
      "--server.address=0.0.0.0", \
      "--server.headless=true", \
-     "--server.enableCORS=false", \
-     "--server.enableXsrfProtection=false", \
-     "--server.maxUploadSize=200", \
+     "--server.enableCORS=true", \
+     "--server.enableXsrfProtection=true", \
+     "--server.maxUploadSize=100", \
      "--browser.gatherUsageStats=false"]

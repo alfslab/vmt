@@ -26,6 +26,14 @@
 
 name: OpenShift
 
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: openshift-production
+  cancel-in-progress: false
+
 env:
   # 🖊️ EDIT your repository secrets to log into your OpenShift cluster and set up the context.
   # See https://github.com/redhat-actions/oc-login#readme for how to retrieve these values.
@@ -59,6 +67,25 @@ on:
     branches: [ "main" ]
 
 jobs:
+  tests:
+    name: Test application
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.lock
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
   # 🖊️ EDIT if you want to run vulnerability check on your project before deploying
   # the application. Please uncomment the below CRDA scan job and configure to run it in
   # your workflow. For details about CRDA action visit https://github.com/redhat-actions/crda/blob/main/README.md
@@ -74,9 +101,10 @@ jobs:
 
   openshift-ci-cd:
     # 🖊️ Uncomment this if you are using CRDA scan step above
-    # needs: crda-scan
+    needs: tests
     name: Build and deploy to OpenShift
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: production
 
     outputs:
@@ -85,7 +113,7 @@ jobs:
 
     steps:
     - name: Check for required secrets
-      uses: actions/github-script@v6
+      uses: actions/github-script@00f12e3e20659f42342b1c0226afda7f7c042325 # v6
       with:
         script: |
           const secrets = {
@@ -123,7 +151,7 @@ jobs:
           }
 
     - name: Check out repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
     - name: Determine app name
       if: env.APP_NAME == ''
@@ -138,7 +166,7 @@ jobs:
     # https://github.com/redhat-actions/buildah-build#readme
     - name: Build from Dockerfile
       id: build-image
-      uses: redhat-actions/buildah-build@v2
+      uses: redhat-actions/buildah-build@9dc2ade9b5db229966b5025ae266311e12f349c4 # v2
       with:
         image: ${{ env.APP_NAME }}
         tags: ${{ env.IMAGE_TAGS }}
@@ -152,7 +180,7 @@ jobs:
     # https://github.com/redhat-actions/push-to-registry#readme
     - name: Push to registry
       id: push-image
-      uses: redhat-actions/push-to-registry@v2
+      uses: redhat-actions/push-to-registry@5860fc963bf8f2b3221773a023141612f010c469 # v2
       with:
         image: ${{ steps.build-image.outputs.image }}
         tags: ${{ steps.build-image.outputs.tags }}
@@ -163,24 +191,24 @@ jobs:
     # The path the image was pushed to is now stored in ${{ steps.push-image.outputs.registry-path }}
 
     - name: Install oc
-      uses: redhat-actions/openshift-tools-installer@v1
+      uses: redhat-actions/openshift-tools-installer@144527c7d98999f2652264c048c7a9bd103f8a82 # v1
       with:
         oc: 4
 
     # https://github.com/redhat-actions/oc-login#readme
     - name: Log in to OpenShift
-      uses: redhat-actions/oc-login@v1
+      uses: redhat-actions/oc-login@5eb45e848b168b6bf6b8fe7f1561003c12e3c99d # v1
       with:
         openshift_server_url: ${{ env.OPENSHIFT_SERVER }}
         openshift_token: ${{ env.OPENSHIFT_TOKEN }}
-        insecure_skip_tls_verify: true
+        insecure_skip_tls_verify: false
         namespace: ${{ env.OPENSHIFT_NAMESPACE }}
 
     # This step should create a deployment, service, and route to run your app and expose it to the internet.
     # https://github.com/redhat-actions/oc-new-app#readme
     - name: Create and expose app
       id: deploy-and-expose
-      uses: redhat-actions/oc-new-app@v1
+      uses: redhat-actions/oc-new-app@eb6cabcea8dcb857e9272c134293366aede3be01 # v1
       with:
         app_name: ${{ env.APP_NAME }}
         image: ${{ steps.push-image.outputs.registry-path }}

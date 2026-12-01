@@ -9,6 +9,7 @@ __pycache__
 *.md
 !README.md
 docs
+tests
 .cursor
 .env
 *.egg-info
@@ -16,4 +17,5 @@ docs
 .mypy_cache
 k8s-deployment.yaml
 openshift
+sample_rvtools.csv
 agent-transcripts

@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-AlfsMigrationToolkit: RVTools analysis and migration plan VMware → OpenShift Virtualization.
+VirtualMigrationToolkit: RVTools analysis and migration plan VMware → OpenShift Virtualization.
 Multi-language (EN/FR/DE), worker node config, cluster design, and cost estimation.
 """
 
+import logging
 import warnings
 
 # urllib3 v2 + macOS LibreSSL: warn on import; must filter before any urllib3 load (do not import urllib3 here).
 warnings.filterwarnings("ignore", message=r".*urllib3 v2 only supports OpenSSL.*")
 warnings.filterwarnings("ignore", message=r".*urllib3.*OpenSSL.*", category=UserWarning)
 
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -47,248 +47,26 @@ from deploy_prototype import (
     build_azure_credentials_json,
     build_run_script,
     build_destroy_script,
+    validate_base_domain,
     validate_cluster_name,
     validate_pull_secret,
 )
+from security import require_access_token
+from ui_theme import apply_patternfly_theme, brand_logo_svg, render_masthead
+
+logger = logging.getLogger(__name__)
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 st.set_page_config(
-    page_title="AlfsMigrationToolkit",
+    page_title="VirtualMigrationToolkit",
     page_icon="📦",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
-# Apple-inspired styling (HIG: clarity, depth, deference)
-st.markdown(
-    "<link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'>",
-    unsafe_allow_html=True,
-)
-st.markdown("""
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    :root {
-        --apple-blue: #007AFF;
-        --apple-blue-hover: #0051D5;
-        --apple-gray-1: #0D0D0F;
-        --apple-gray-2: #4A4A4E;
-        --apple-bg: #FFFFFF;
-        --apple-bg-secondary: #F2F2F7;
-        --apple-bg-tertiary: #D1D1D6;
-    }
-    * { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'SF Pro Display', 'Segoe UI', sans-serif !important; }
-    /* Base readability: larger body text */
-    .stMarkdown, p, [data-testid="stMarkdown"] {
-        font-size: 1.05rem !important;
-        line-height: 1.6 !important;
-        color: var(--apple-gray-1) !important;
-    }
-    h1 {
-        color: var(--apple-gray-1) !important;
-        font-weight: 600 !important;
-        font-size: 1.95rem !important;
-        letter-spacing: -0.02em !important;
-        margin-bottom: 0.5rem !important;
-    }
-    h2 {
-        color: var(--apple-gray-1) !important;
-        font-weight: 600 !important;
-        font-size: 1.4rem !important;
-        letter-spacing: -0.01em !important;
-    }
-    h3 {
-        color: var(--apple-gray-1) !important;
-        font-weight: 600 !important;
-        font-size: 1.2rem !important;
-    }
-    [data-testid="stSidebar"] {
-        background: var(--apple-bg-secondary) !important;
-        border-right: 1px solid var(--apple-bg-tertiary) !important;
-    }
-    [data-testid="stSidebar"] .stRadio label, [data-testid="stSidebar"] .stSelectbox label,
-    [data-testid="stSidebar"] p, [data-testid="stSidebar"] .stMarkdown {
-        color: var(--apple-gray-1) !important;
-        font-size: 1rem !important;
-    }
-    [data-testid="stSidebar"] hr {
-        border-color: var(--apple-bg-tertiary) !important;
-    }
-    .stButton > button {
-        border-radius: 10px !important;
-        font-weight: 500 !important;
-    }
-    [data-testid="stMetricValue"] {
-        color: var(--apple-blue) !important;
-        font-weight: 600 !important;
-        font-size: 1.25rem !important;
-    }
-    [data-testid="stMetricLabel"] {
-        color: var(--apple-gray-2) !important;
-        font-weight: 500 !important;
-        font-size: 1rem !important;
-    }
-    .streamlit-expanderHeader {
-        background-color: var(--apple-bg-secondary) !important;
-        border-radius: 10px !important;
-        font-size: 1.05rem !important;
-    }
-    .streamlit-expanderContent {
-        font-size: 1.05rem !important;
-        line-height: 1.6 !important;
-    }
-    [data-testid="stDataFrame"] {
-        border: 1.5px solid var(--apple-bg-tertiary) !important;
-        border-radius: 12px !important;
-        overflow: hidden !important;
-        font-size: 1rem !important;
-    }
-    [data-testid="stDataFrame"] td, [data-testid="stDataFrame"] th {
-        font-size: 1rem !important;
-        padding: 0.6rem 0.75rem !important;
-    }
-    [data-testid="stAlert"] {
-        border-radius: 12px !important;
-        border-left: 4px solid var(--apple-blue) !important;
-    }
-    a {
-        color: var(--apple-blue) !important;
-        font-weight: 500 !important;
-    }
-    a:hover {
-        color: var(--apple-blue-hover) !important;
-    }
-    /* Input fields: larger, better visible, higher contrast */
-    .stTextInput input, .stNumberInput input, .stTextArea textarea {
-        font-size: 1.1rem !important;
-        padding: 0.75rem 1rem !important;
-        min-height: 2.75rem !important;
-        border: 1.5px solid var(--apple-bg-tertiary) !important;
-        border-radius: 10px !important;
-        font-weight: 500 !important;
-        color: var(--apple-gray-1) !important;
-        background-color: var(--apple-bg) !important;
-    }
-    .stTextArea textarea { min-height: 4rem !important; }
-    .stTextInput label, .stNumberInput label, .stTextArea label, .stSelectbox label, .stCheckbox label {
-        font-size: 1.05rem !important;
-        font-weight: 500 !important;
-        color: var(--apple-gray-1) !important;
-    }
-    .stNumberInput input:focus, .stTextInput input:focus, .stTextArea textarea:focus {
-        box-shadow: 0 0 0 2px var(--apple-blue) !important;
-        border-color: var(--apple-blue) !important;
-    }
-    /* Radio, file uploader: larger, better contrast */
-    .stRadio label, .stCheckbox label { font-size: 1.05rem !important; color: var(--apple-gray-1) !important; }
-    [data-testid="stFileUploader"] {
-        border: 1.5px solid var(--apple-bg-tertiary) !important;
-        border-radius: 12px !important;
-        padding: 1.25rem !important;
-        background: var(--apple-bg) !important;
-    }
-    [data-testid="stFileUploader"] label { font-size: 1.05rem !important; }
-    /* Help text: readable */
-    [data-testid="stForm"] small, .stTooltipIcon { font-size: 0.95rem !important; }
-    .stTabs [data-baseweb="tab-list"] { gap: 0.5rem; }
-    .stTabs [aria-selected="true"] {
-        border-bottom: 2px solid var(--apple-blue) !important;
-        color: var(--apple-blue) !important;
-    }
-    .vcenter-dialog-container {
-        background: var(--apple-bg) !important;
-        padding: 2rem !important;
-        border-radius: 16px !important;
-        box-shadow: 0 4px 24px rgba(0,0,0,0.08) !important;
-        border: 1px solid var(--apple-bg-tertiary) !important;
-        max-width: 420px !important;
-        margin: 0 auto 0 !important;
-        font-size: 1.1rem !important;
-    }
-    .vcenter-dialog-header {
-        text-align: center;
-        margin-bottom: 1.5rem;
-        padding-bottom: 1rem;
-        border-bottom: 1px solid var(--apple-bg-tertiary);
-    }
-    .vcenter-dialog-header h3 {
-        margin: 0 !important;
-        color: var(--apple-gray-1) !important;
-        font-size: 1.5rem !important;
-    }
-    .vcenter-dialog-header i {
-        color: var(--apple-blue);
-        margin-right: 0.5rem;
-    }
-    [data-testid="column"]:has(.vcenter-dialog-container) {
-        background: var(--apple-bg-secondary) !important;
-        padding: 2rem !important;
-        border-radius: 16px !important;
-        box-shadow: 0 2px 12px rgba(0,0,0,0.04) !important;
-        font-size: 1.1rem !important;
-    }
-    [data-testid="column"]:has(.vcenter-dialog-container) [data-testid="stForm"] label,
-    [data-testid="column"]:has(.vcenter-dialog-container) [data-testid="stForm"] input {
-        font-size: 1.1rem !important;
-    }
-    .deploy-cost-box {
-        background: var(--apple-bg-secondary) !important;
-        border: 1px solid var(--apple-bg-tertiary) !important;
-        border-radius: 12px !important;
-        padding: 1.25rem 1.5rem !important;
-        margin: 0.75rem 0 !important;
-    }
-    .deploy-cost-box .cost-value {
-        font-size: 1.75rem !important;
-        font-weight: 600 !important;
-        color: var(--apple-blue) !important;
-    }
-    .deploy-cost-box .cost-label {
-        font-size: 1.05rem;
-        color: var(--apple-gray-2);
-    }
-    .deploy-cost-box .cost-total {
-        font-size: 1.4rem !important;
-        font-weight: 600 !important;
-        color: var(--apple-gray-1) !important;
-        margin-top: 0.5rem;
-    }
-    .amt-menubar-title {
-        font-weight: 600;
-        font-size: 1.1rem;
-        color: var(--apple-gray-1);
-        letter-spacing: -0.02em;
-    }
-    .amt-menubar-tagline {
-        font-size: 0.8rem;
-        color: #8E8E93;
-        margin-top: 0.15rem;
-    }
-    .amt-menubar-row {
-        padding: 0.65rem 0 0.85rem 0;
-        margin: -0.35rem 0 0.75rem 0;
-        border-bottom: 1.5px solid var(--apple-bg-tertiary);
-        background: linear-gradient(180deg, #FAFAFC 0%, #F2F2F7 100%);
-        border-radius: 0 0 12px 12px;
-    }
-    .splash-wrap {
-        max-width: 1000px;
-        margin: 0.5rem auto 1.5rem auto;
-        padding: 1.5rem 1.75rem 2rem 1.75rem;
-        border-radius: 16px;
-        border: 1px solid var(--apple-bg-tertiary);
-        background: linear-gradient(165deg, #FFFFFF 0%, #F2F2F7 100%);
-        box-shadow: 0 4px 24px rgba(0,0,0,0.06);
-    }
-    .splash-head {
-        text-align: center;
-        margin-bottom: 1rem;
-    }
-    .splash-head h1 {
-        margin-bottom: 0.35rem !important;
-    }
-</style>
-""", unsafe_allow_html=True)
+apply_patternfly_theme()
+require_access_token()
 
-# Session state defaults
 if "lang" not in st.session_state:
     st.session_state.lang = "en"
 if "page" not in st.session_state:
@@ -341,14 +119,15 @@ if st.session_state.lang_select not in lang_options:
     st.session_state.lang_select = "en"
 st.session_state.lang = st.session_state.lang_select
 t = get_translations(st.session_state.lang)
+render_masthead(t["app_title"], t["menubar_tagline"])
 
 # Splash screen (first session visit): license, disclaimer, feedback
 if not st.session_state.splash_acknowledged:
-    splash_img_path = Path(__file__).resolve().parent / "assets" / "splash.png"
-    st.markdown("<div class='splash-wrap'>", unsafe_allow_html=True)
     st.markdown(
-        f"<div class='splash-head'><h1>{t['splash_title']}</h1>"
-        f"<p style='color:#8E8E93;font-size:1rem;margin:0'>{t['menubar_tagline']}</p></div>",
+        "<div class='splash-head'><div class='splash-head__identity'>"
+        f"<span class='splash-head__logo'>{brand_logo_svg()}</span>"
+        f"<h1>{t['splash_title']}</h1></div>"
+        f"<p style='color:var(--pf6-color-text-muted);font-size:0.875rem;margin:0'>{t['menubar_tagline']}</p></div>",
         unsafe_allow_html=True,
     )
     _, lang_row2, _ = st.columns([1, 2, 1])
@@ -364,14 +143,7 @@ if not st.session_state.splash_acknowledged:
         )
     st.session_state.lang = st.session_state.lang_select
     t = get_translations(st.session_state.lang)
-    img_c, txt_c = st.columns([1, 1])
-    with img_c:
-        if splash_img_path.is_file():
-            _pad_l, _img_25, _pad_r = st.columns([3, 2, 3])
-            with _img_25:
-                st.image(str(splash_img_path), use_container_width=True)
-        else:
-            st.empty()
+    _, txt_c, _ = st.columns([1, 2, 1])
     with txt_c:
         st.markdown(t["splash_intro"])
         st.markdown(t["splash_gpl2"])
@@ -379,10 +151,9 @@ if not st.session_state.splash_acknowledged:
         st.markdown(t["splash_feedback"])
     _, cont2, _ = st.columns([1, 2, 1])
     with cont2:
-        if st.button(t["splash_continue"], type="primary", use_container_width=True, key="splash_continue_btn"):
+        if st.button(t["splash_continue"], type="primary", width="stretch", key="splash_continue_btn"):
             st.session_state.splash_acknowledged = True
             st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
     st.stop()
 
 # Top menubar: title, language, context help
@@ -400,14 +171,9 @@ if page_for_help not in (
 help_key = f"help_page_{page_for_help}"
 help_body = t.get(help_key, "")
 
-st.markdown("<div class='amt-menubar-row'>", unsafe_allow_html=True)
-mb1, mb2, mb3 = st.columns([3.2, 1.4, 1.4])
+mb1, mb2, mb3 = st.columns([4, 1.25, 1.25], vertical_alignment="center")
 with mb1:
-    st.markdown(
-        f"<div class='amt-menubar-title'>{t['app_title']}</div>"
-        f"<div class='amt-menubar-tagline'>{t['menubar_tagline']}</div>",
-        unsafe_allow_html=True,
-    )
+    st.caption(t["menubar_tagline"])
 with mb2:
     st.selectbox(
         t["language"],
@@ -420,7 +186,7 @@ with mb2:
 with mb3:
     if hasattr(st, "popover"):
         try:
-            with st.popover(t["menu_help"], use_container_width=True):
+            with st.popover(t["menu_help"], width="stretch"):
                 st.markdown(help_body)
         except TypeError:
             with st.popover(t["menu_help"]):
@@ -428,18 +194,15 @@ with mb3:
     else:
         with st.expander(t["menu_help"], expanded=False):
             st.markdown(help_body)
-st.markdown("</div>", unsafe_allow_html=True)
 
 st.session_state.lang = st.session_state.lang_select
 t = get_translations(st.session_state.lang)
 
-# Sidebar: Navigation only
-with st.sidebar:
-    st.divider()
-    # Navigation labels with icon hints (icons shown on each page title)
-    nav_pages = ["analysis", "os_analysis", "config", "cluster_design", "ha_diagram", "migration_plan", "deploy"]
+# PatternFly horizontal primary navigation. It remains scrollable on narrow screens.
+nav_pages = ["analysis", "os_analysis", "config", "cluster_design", "ha_diagram", "migration_plan", "deploy"]
+with st.container(key="pf6_primary_nav"):
     page = st.radio(
-        "Navigation",
+        "Primary navigation",
         nav_pages,
         format_func=lambda x: {
             "analysis": "Analysis",
@@ -451,13 +214,15 @@ with st.sidebar:
             "deploy": t["tab_deploy"],
         }[x],
         key="page_radio",
+        horizontal=True,
+        label_visibility="collapsed",
     )
-    st.session_state.page = page
+st.session_state.page = page
 
 # ---- Configuration page ----
 if st.session_state.page == "config":
     st.markdown(
-        f"<h1><i class='fas fa-cog' style='color:#007AFF; margin-right:0.35em;'></i>{t['config_title']}</h1>",
+        f"<h1><i class='fas fa-cog' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>{t['config_title']}</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(t["config_intro"])
@@ -683,7 +448,7 @@ if st.session_state.page == "config":
 # ---- OS Analysis page ----
 if st.session_state.page == "os_analysis":
     st.markdown(
-        f"<h1><i class='fas fa-desktop' style='color:#007AFF; margin-right:0.35em;'></i>{t['os_analysis_title']}</h1>",
+        f"<h1><i class='fas fa-desktop' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>{t['os_analysis_title']}</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(t["os_analysis_intro"])
@@ -759,7 +524,7 @@ if st.session_state.page == "os_analysis":
 # ---- Cluster Design & Savings page ----
 if st.session_state.page == "cluster_design":
     st.markdown(
-        f"<h1><i class='fas fa-sitemap' style='color:#007AFF; margin-right:0.35em;'></i>{t['cluster_design_title']}</h1>",
+        f"<h1><i class='fas fa-sitemap' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>{t['cluster_design_title']}</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(t["cluster_design_intro"])
@@ -873,7 +638,7 @@ if st.session_state.page == "cluster_design":
 # ---- HA & Network diagram page ----
 if st.session_state.page == "ha_diagram":
     st.markdown(
-        f"<h1><i class='fas fa-shield-halved' style='color:#007AFF; margin-right:0.35em;'></i>{t['ha_diagram_title']}</h1>",
+        f"<h1><i class='fas fa-shield-halved' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>{t['ha_diagram_title']}</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(t["ha_diagram_intro"])
@@ -937,7 +702,7 @@ if st.session_state.page == "ha_diagram":
 # ---- Migration plan & risk analysis page ----
 if st.session_state.page == "migration_plan":
     st.markdown(
-        f"<h1><i class='fas fa-clipboard-list' style='color:#007AFF; margin-right:0.35em;'></i>{t['migration_plan_title']}</h1>",
+        f"<h1><i class='fas fa-clipboard-list' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>{t['migration_plan_title']}</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(t["migration_plan_intro"])
@@ -1016,7 +781,7 @@ if st.session_state.page == "migration_plan":
 # ---- Deploy prototype cluster page ----
 if st.session_state.page == "deploy":
     st.markdown(
-        f"<h1><i class='fas fa-cloud-arrow-up' style='color:#007AFF; margin-right:0.35em;'></i>{t['deploy_title']}</h1>",
+        f"<h1><i class='fas fa-cloud-arrow-up' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>{t['deploy_title']}</h1>",
         unsafe_allow_html=True,
     )
     st.markdown(t["deploy_intro"])
@@ -1052,8 +817,8 @@ if st.session_state.page == "deploy":
         key="deploy_platform_select",
     )
     st.markdown(
-        f"<p style='font-size:1.1rem; color: #8E8E93; margin-top:-0.5rem; margin-bottom:1rem;'>"
-        f"<i class='{platform_icons.get(platform, 'fas fa-cloud')}' style='color: #007AFF; margin-right:0.35em; font-size:1.25rem;'></i>"
+        f"<p style='font-size:0.875rem; color:var(--pf6-color-text-muted); margin-top:-0.25rem; margin-bottom:1rem;'>"
+        f"<i class='{platform_icons.get(platform, 'fas fa-cloud')}' style='color:var(--pf6-color-primary); margin-right:0.35em; font-size:1.125rem;'></i>"
         f"<strong>{platform_labels.get(platform, platform)}</strong></p>",
         unsafe_allow_html=True,
     )
@@ -1098,7 +863,7 @@ if st.session_state.page == "deploy":
     )
 
     st.markdown(
-        f"<h3><i class='{platform_icons.get(platform, 'fas fa-cloud')}' style='color: #007AFF; margin-right:0.25em;'></i>"
+        f"<h3><i class='{platform_icons.get(platform, 'fas fa-cloud')}' style='color:var(--pf6-color-primary); margin-right:0.25em;'></i>"
         f"{platform_labels.get(platform, platform)}</h3>",
         unsafe_allow_html=True,
     )
@@ -1275,13 +1040,16 @@ if st.session_state.page == "deploy":
 
 
     ok_name, err_name = validate_cluster_name(cluster_name)
+    ok_domain, err_domain = validate_base_domain(base_domain)
     ok_secret, err_secret = validate_pull_secret(pull_secret_content)
     if not ok_name:
         st.error(err_name)
+    if not ok_domain:
+        st.error(err_domain)
     if not ok_secret:
         st.error(err_secret)
 
-    if ok_name and ok_secret and pull_secret_content:
+    if ok_name and ok_domain and ok_secret and pull_secret_content:
         install_config_yaml = build_install_config(
             platform=platform,
             cluster_name=cluster_name.strip(),
@@ -1355,7 +1123,7 @@ if st.session_state.page == "deploy":
 
 # ---- Analysis page (default) ----
 st.markdown(
-    f"<h1><i class='fas fa-box-open' style='color:#007AFF; margin-right:0.35em;'></i>AlfsMigrationToolkit</h1>",
+    f"<h1><i class='fas fa-box-open' style='color:var(--pf6-color-primary); margin-right:0.35em;'></i>VirtualMigrationToolkit</h1>",
     unsafe_allow_html=True,
 )
 st.markdown(t["app_subtitle"])
@@ -1382,15 +1150,19 @@ if import_source == "file":
     if not uploaded:
         st.info(t["upload_info"])
         st.stop()
+    if uploaded.size > MAX_UPLOAD_BYTES:
+        st.error("The uploaded file exceeds the 100 MiB limit.")
+        st.stop()
 
     progress_bar = st.progress(0, text=t["import_progress"])
     try:
         progress_bar.progress(0.15, text=t["import_step_load"])
         sheets = load_rvtools_bytes(uploaded.getvalue(), uploaded.name or "export.csv")
         progress_bar.progress(0.5, text=t["import_step_analyze"])
-    except Exception as e:
+    except Exception:
+        logger.exception("RVTools upload processing failed")
         progress_bar.empty()
-        st.error(f"{t['error_load']}: {e}")
+        st.error(t["error_load"])
         st.stop()
 
 else:
@@ -1404,12 +1176,12 @@ else:
         with _vc_box:
             st.markdown(
                 "<div style='text-align:center;padding-bottom:0.75rem;border-bottom:1px solid #D1D1D6;margin-bottom:1rem;'>"
-                "<h3 style='margin:0;font-size:1.35rem;'><i class='fas fa-server' style='color:#007AFF;'></i> "
+                "<h3 style='margin:0;font-size:1.125rem;'><i class='fas fa-server' style='color:var(--pf6-color-primary);'></i> "
                 + t["import_source_vcenter"]
                 + "</h3></div>",
                 unsafe_allow_html=True,
             )
-            with st.form("vcenter_login_form", clear_on_submit=False):
+            with st.form("vcenter_login_form", clear_on_submit=True):
                 vc_host = st.text_input(
                     t["vcenter_host"],
                     placeholder="vcenter.example.com",
@@ -1445,9 +1217,10 @@ else:
             skip_ssl=vc_skip_ssl,
         )
         progress_bar.progress(0.7, text=t["import_step_analyze"])
-    except Exception as e:
+    except Exception:
+        logger.exception("vCenter import failed")
         progress_bar.empty()
-        st.error(f"{t.get('vcenter_error', 'vCenter error')}: {e}")
+        st.error(t.get("vcenter_error", "Unable to import data from vCenter."))
         st.stop()
 
 progress_bar.progress(0.85, text=t["import_step_analyze"])

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="vmt-logo-title">
+  <title id="vmt-logo-title">VirtualMigrationToolkit</title>
+  <path fill="#ee0000" d="M11 14h25v8H19v10h-8V14Z"/>
+  <path fill="#ee0000" d="M53 50H28v-8h17V32h8v18Z"/>
+  <path fill="#ee0000" d="m35 8 13 10-13 10v-6H23v-8h12V8Z"/>
+  <path fill="#c9190b" d="M29 56 16 46l13-10v6h12v8H29v6Z"/>
+  <rect x="22" y="26" width="20" height="12" rx="2" fill="#151515"/>
+  <rect x="26" y="29" width="4" height="6" rx="1" fill="#fff"/>
+  <rect x="32" y="29" width="4" height="6" rx="1" fill="#fff"/>
+  <rect x="38" y="29" width="2" height="6" rx="1" fill="#73bcf7"/>
+</svg>

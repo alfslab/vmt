@@ -6,7 +6,7 @@ Usage: t = TRANSLATIONS[lang]; t["key"]
 
 TRANSLATIONS = {
     "en": {
-        "app_title": "AlfsMigrationToolkit",
+        "app_title": "VirtualMigrationToolkit",
         "app_subtitle": "Analyze **RVTools** exports (XLSX or CSV) and get recommendations and a **migration plan** for OpenShift Virtualization (MTV).",
         "upload_label": "Upload RVTools file",
         "upload_help": "File → Export all to Excel in RVTools, or single vInfo/vVM CSV.",
@@ -130,7 +130,7 @@ TRANSLATIONS = {
         "power_new_kw": "New cluster (estimated)",
         "power_reduction": "Reduction",
         "menubar_tagline": "VMware → OpenShift Virt",
-        "splash_title": "AlfsMigrationToolkit",
+        "splash_title": "VirtualMigrationToolkit",
         "splash_intro": "RVTools analysis and migration planning for **OpenShift Virtualization**.",
         "splash_gpl2": (
             "This software is **free and open-source software (FOSS)** under the "
@@ -456,7 +456,7 @@ TRANSLATIONS = {
         "deploy_download_destroy_script": "Download destroy script",
     },
     "de": {
-        "app_title": "AlfsMigrationToolkit",
+        "app_title": "VirtualMigrationToolkit",
         "app_subtitle": "Analysieren Sie **RVTools**-Exporte (XLSX oder CSV) und erhalten Sie Empfehlungen sowie einen **Migrationsplan** für OpenShift Virtualization (MTV).",
         "upload_label": "RVTools-Datei hochladen",
         "upload_help": "File → Export all to Excel in RVTools, oder einzelne vInfo/vVM-CSV.",
@@ -580,7 +580,7 @@ TRANSLATIONS = {
         "power_new_kw": "Neues Cluster (geschätzt)",
         "power_reduction": "Reduktion",
         "menubar_tagline": "VMware → OpenShift Virt",
-        "splash_title": "AlfsMigrationToolkit",
+        "splash_title": "VirtualMigrationToolkit",
         "splash_intro": "RVTools-Analyse und Migrationsplanung für **OpenShift Virtualization**.",
         "splash_gpl2": (
             "Diese Software ist **Freie und Open-Source-Software (FOSS)** und steht unter der "
@@ -906,7 +906,7 @@ TRANSLATIONS = {
         "deploy_download_destroy_script": "Destroy-Skript herunterladen",
     },
     "fr": {
-        "app_title": "AlfsMigrationToolkit",
+        "app_title": "VirtualMigrationToolkit",
         "app_subtitle": "Analysez les exports **RVTools** (XLSX ou CSV) et obtenez des recommandations ainsi qu’un **plan de migration** pour OpenShift Virtualization (MTV).",
         "upload_label": "Téléverser un fichier RVTools",
         "upload_help": "Fichier → Exporter tout vers Excel dans RVTools, ou CSV vInfo/vVM.",
@@ -1030,7 +1030,7 @@ TRANSLATIONS = {
         "power_new_kw": "Nouveau cluster (estimé)",
         "power_reduction": "Réduction",
         "menubar_tagline": "VMware → OpenShift Virt",
-        "splash_title": "AlfsMigrationToolkit",
+        "splash_title": "VirtualMigrationToolkit",
         "splash_intro": "Analyse RVTools et planification de migration pour **OpenShift Virtualization**.",
         "splash_gpl2": (
             "Ce logiciel est une **logiciel libre et open source (FOSS)** sous **GNU General Public License v2.0** (GPL-2.0-only). "
