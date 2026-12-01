@@ -128,7 +128,7 @@ Registry or an internal enterprise registry.
 
 The canonical deployment manifests are in [openshift](openshift/). They create:
 
-- An ImageStream named `alfs-migration-toolkit`
+- An ImageStream named `virtual-migration-toolkit`
 - A single-replica Deployment with restricted security settings
 - A ClusterIP Service
 - An edge-terminated HTTPS Route with WebSocket-friendly sticky sessions
@@ -154,7 +154,7 @@ the image in the cluster's internal registry.
 2. Create the binary build configuration:
 
    ```bash
-   oc new-build +     --name=alfs-migration-toolkit +     --binary +     --strategy=docker
+   oc new-build +     --name=virtual-migration-toolkit +     --binary +     --strategy=docker
    ```
 
    If the BuildConfig already exists, skip this command.
@@ -162,7 +162,7 @@ the image in the cluster's internal registry.
 3. Build the image from the current repository:
 
    ```bash
-   oc start-build alfs-migration-toolkit +     --from-dir=. +     --follow
+   oc start-build virtual-migration-toolkit +     --from-dir=. +     --follow
    ```
 
 4. Create the application access-token secret:
@@ -178,14 +178,14 @@ the image in the cluster's internal registry.
 
    ```bash
    oc apply -k openshift/
-   oc rollout status deployment/alfs-migration-toolkit --timeout=5m
+   oc rollout status deployment/virtual-migration-toolkit --timeout=5m
    ```
 
 6. Open the application:
 
    ```bash
    export VMT_ROUTE="$(
-     oc get route alfs-migration-toolkit +       --output=jsonpath='https://{.spec.host}'
+     oc get route virtual-migration-toolkit +       --output=jsonpath='https://{.spec.host}'
    )"
    printf 'VirtualMigrationToolkit: %s\n' "$VMT_ROUTE"
    ```
@@ -205,9 +205,9 @@ oc create secret generic amt-access +  --from-literal=access-token="$VMT_ACCESS_
 
 oc apply -k openshift/
 
-oc set image deployment/alfs-migration-toolkit +  app=quay.io/your-account/virtual-migration-toolkit:latest
+oc set image deployment/virtual-migration-toolkit +  app=quay.io/your-account/virtual-migration-toolkit:latest
 
-oc rollout status deployment/alfs-migration-toolkit --timeout=5m
+oc rollout status deployment/virtual-migration-toolkit --timeout=5m
 ```
 
 For a private registry, create an image-pull secret and link it to the default
@@ -222,9 +222,9 @@ oc secrets link default registry-credentials --for=pull
 ### Verify the OpenShift deployment
 
 ```bash
-oc get deployment,pods,service,route +  --selector=app=alfs-migration-toolkit
+oc get deployment,pods,service,route +  --selector=app=virtual-migration-toolkit
 
-oc logs deployment/alfs-migration-toolkit --follow
+oc logs deployment/virtual-migration-toolkit --follow
 ```
 
 The health endpoint is also available through the Route:
@@ -238,16 +238,16 @@ curl --fail "$VMT_ROUTE/_stcore/health"
 For an internal OpenShift build:
 
 ```bash
-oc start-build alfs-migration-toolkit --from-dir=. --follow
-oc rollout status deployment/alfs-migration-toolkit --timeout=5m
+oc start-build virtual-migration-toolkit --from-dir=. --follow
+oc rollout status deployment/virtual-migration-toolkit --timeout=5m
 ```
 
 For an external image:
 
 ```bash
 podman push "$VMT_IMAGE"
-oc rollout restart deployment/alfs-migration-toolkit
-oc rollout status deployment/alfs-migration-toolkit --timeout=5m
+oc rollout restart deployment/virtual-migration-toolkit
+oc rollout status deployment/virtual-migration-toolkit --timeout=5m
 ```
 
 ### Rotate the application access token
@@ -257,7 +257,7 @@ export VMT_ACCESS_TOKEN="$(openssl rand -base64 32)"
 
 oc create secret generic amt-access +  --from-literal=access-token="$VMT_ACCESS_TOKEN" +  --dry-run=client +  --output=yaml +  | oc apply -f -
 
-oc rollout restart deployment/alfs-migration-toolkit
+oc rollout restart deployment/virtual-migration-toolkit
 ```
 
 Existing browser sessions must sign in again after the rollout.
@@ -266,7 +266,7 @@ Existing browser sessions must sign in again after the rollout.
 
 ```bash
 oc delete -k openshift/
-oc delete buildconfig/alfs-migration-toolkit --ignore-not-found
+oc delete buildconfig/virtual-migration-toolkit --ignore-not-found
 ```
 
 The access-token secret can be removed separately:
@@ -305,8 +305,8 @@ The sample file `sample_rvtools.csv` can be used for a quick functional test.
 Confirm the image exists and inspect the pod events:
 
 ```bash
-oc describe pod --selector=app=alfs-migration-toolkit
-oc get imagestream alfs-migration-toolkit
+oc describe pod --selector=app=virtual-migration-toolkit
+oc get imagestream virtual-migration-toolkit
 ```
 
 For external private images, verify the image-pull secret.
@@ -326,14 +326,14 @@ Then follow the token-creation instructions above.
 Confirm that the Route retains the timeout and source-balancing annotations:
 
 ```bash
-oc describe route alfs-migration-toolkit
+oc describe route virtual-migration-toolkit
 ```
 
 ### The health probe fails
 
 ```bash
-oc logs deployment/alfs-migration-toolkit
-oc port-forward service/alfs-migration-toolkit 8501:8080
+oc logs deployment/virtual-migration-toolkit
+oc port-forward service/virtual-migration-toolkit 8501:8080
 curl --fail http://localhost:8501/_stcore/health
 ```
 
