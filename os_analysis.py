@@ -4,10 +4,14 @@ OS analysis: list guest operating systems from VMs and assess supportability
 from Microsoft and Red Hat perspectives.
 """
 
-from dataclasses import dataclass
-from typing import Optional
+from functools import lru_cache
+import logging
+import re
 
 import pandas as pd
+import requests
+
+logger = logging.getLogger(__name__)
 
 # Microsoft Windows Server support (Extended Support End date)
 # Source: https://learn.microsoft.com/lifecycle/products/
@@ -26,24 +30,27 @@ MS_SUPPORT = {
     "windows 7": ("eol", "2020", "End of support"),
 }
 
-# Red Hat Enterprise Linux support
-# Source: https://access.redhat.com/support/policy/updates/errata
-RH_SUPPORT = {
-    "rhel 10": ("supported", "2035", "Full support"),
-    "rhel 9": ("supported", "2032", "Full support"),
-    "rhel 8": ("supported", "2029", "Full support"),
-    "rhel 7": ("maintenance", "2024", "ELS ended Jun 2024"),
-    "rhel 6": ("eol", "2024", "Retired"),
-    "rhel 5": ("eol", "2020", "Retired"),
-    "centos stream 9": ("supported", "—", "Upstream of RHEL"),
-    "centos stream 8": ("supported", "—", "Upstream of RHEL"),
-    "centos 7": ("eol", "2024", "EOL June 2024"),
-    "centos 8": ("eol", "2021", "EOL December 2021"),
-    "rocky linux 9": ("supported", "—", "RHEL-compatible"),
-    "rocky linux 8": ("supported", "—", "RHEL-compatible"),
-    "almalinux 9": ("supported", "—", "RHEL-compatible"),
-    "almalinux 8": ("supported", "—", "RHEL-compatible"),
+RH_LIFECYCLE_API = "https://access.redhat.com/product-life-cycles/api/v1/products"
+RH_PRODUCT_NAME = "Red Hat Enterprise Linux"
+
+# Used only when the official API is temporarily unavailable. Current versions
+# mirror Red Hat Product Life Cycle data; legacy notes come from Red Hat's
+# retired and extended-support policies.
+RH_LIFECYCLE_FALLBACK = {
+    "10": ("supported", "2030-05-31", "Full Support"),
+    "9": ("supported", "2027-05-31", "Full Support"),
+    "8": ("maintenance", "2029-05-31", "Maintenance Support"),
+    "7": ("maintenance", "2029-05-31", "ELS add-on; eligible RHEL 7.9 subscriptions only"),
+    "6": ("maintenance", "2030-12-31", "ELS Long-Life add-on; eligible RHEL 6.10 subscriptions only"),
+    "5": ("eol", "2020-11-30", "Retired"),
 }
+
+RHEL_VERSION_RE = re.compile(
+    r"(?:\brhel[\s_-]*|red\s*hat\s+enterprise\s+linux"
+    r"(?:\s+(?:server|workstation|desktop))?(?:\s+release)?\s+)"
+    r"(?P<major>\d+)(?:\.(?P<minor>\d+))?",
+    re.IGNORECASE,
+)
 
 
 def _normalize_os(guest_os: str) -> str:
@@ -68,16 +75,96 @@ def _match_ms_support(guest_os: str) -> tuple[str, str, str]:
     return ("other", "—", "Not a Microsoft product")
 
 
+def _iso_date(value: object) -> str:
+    """Return the YYYY-MM-DD portion of a Red Hat API date."""
+    text = str(value or "")
+    return text[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", text) else "—"
+
+
+def _parse_rh_lifecycle(payload: dict) -> dict[str, tuple[str, str, str]]:
+    """Convert Red Hat Product Life Cycle API data into matcher records."""
+    products = payload.get("data", []) if isinstance(payload, dict) else []
+    product = next(
+        (item for item in products if item.get("name") == RH_PRODUCT_NAME),
+        None,
+    )
+    if not product:
+        raise ValueError("Red Hat Enterprise Linux lifecycle data missing")
+
+    lifecycle: dict[str, tuple[str, str, str]] = {}
+    for version in product.get("versions", []):
+        major = str(version.get("name", "")).strip()
+        phase_type = str(version.get("type", "")).strip()
+        phase_key = phase_type.lower()
+        phases = {
+            str(phase.get("name", "")).lower(): phase
+            for phase in version.get("phases", [])
+        }
+
+        if phase_key == "full support":
+            status = "supported"
+            end_phase = "full support"
+        elif phase_key == "maintenance support":
+            status = "maintenance"
+            end_phase = "maintenance support"
+        elif "extended life cycle support" in phase_key or "elcp" in phase_key:
+            status = "maintenance"
+            end_phase = "extended life cycle support (els) add-on"
+        else:
+            status = "eol"
+            end_phase = "extended life phase"
+
+        phase_end = _iso_date(phases.get(end_phase, {}).get("end_date"))
+        note = f"{phase_type} (Red Hat Product Life Cycle API)"
+        if major:
+            lifecycle[major] = (status, phase_end, note)
+
+    if not lifecycle:
+        raise ValueError("No RHEL versions in lifecycle response")
+    return lifecycle
+
+
+@lru_cache(maxsize=1)
+def _get_rh_lifecycle() -> dict[str, tuple[str, str, str]]:
+    """Load current RHEL lifecycle data once per application process."""
+    try:
+        response = requests.get(
+            RH_LIFECYCLE_API,
+            params={"name": RH_PRODUCT_NAME},
+            timeout=5,
+        )
+        response.raise_for_status()
+        lifecycle = _parse_rh_lifecycle(response.json())
+        return {**RH_LIFECYCLE_FALLBACK, **lifecycle}
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        logger.warning("Using fallback RHEL lifecycle data: %s", exc)
+        return RH_LIFECYCLE_FALLBACK.copy()
+
+
 def _match_rh_support(guest_os: str) -> tuple[str, str, str]:
-    """Match OS to Red Hat support. Returns (status, date, note)."""
+    """Match RHEL names and VMware guest IDs to official lifecycle data."""
     s = _normalize_os(guest_os)
     if not s:
         return ("unknown", "—", "")
-    for pattern, (status, date, note) in sorted(RH_SUPPORT.items(), key=lambda x: -len(x[0])):
-        if pattern in s:
-            return (status, date, note)
-    if "rhel" in s or "red hat" in s or "centos" in s or "rocky" in s or "alma" in s or "fedora" in s:
-        return ("unknown", "—", "Version not in database")
+
+    match = RHEL_VERSION_RE.search(s)
+    if match:
+        major = match.group("major")
+        record = _get_rh_lifecycle().get(major)
+        if record:
+            return record
+        return (
+            "unknown",
+            "—",
+            f"RHEL {major} is not present in Red Hat Product Life Cycle data",
+        )
+
+    if "red hat enterprise linux" in s or re.search(r"\brhel\b", s):
+        return ("unknown", "—", "RHEL version could not be detected")
+
+    if any(name in s for name in ("centos", "rocky", "alma", "fedora")):
+        return ("other", "—", "Not covered by the RHEL product lifecycle")
+
     return ("other", "—", "Not a Red Hat product")
 
 
